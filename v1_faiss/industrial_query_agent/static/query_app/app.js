@@ -60,6 +60,8 @@ async function refreshDocuments() {
       await refreshDocuments();
     });
   });
+
+  return docs;
 }
 
 function renderDocument(doc) {
@@ -109,15 +111,52 @@ async function uploadFile(file) {
       chunk_count: doc.chunk_count,
       md5: doc.md5,
       file_type: doc.file_type,
+      processed_dir: doc.processed_dir,
     }));
     await refreshDocuments();
     if (doc.status !== "ready" && doc.status !== "failed") {
-      await pollDocumentProgress(doc.id, pending, doc);
+      await streamDocumentProgress(doc.id, pending, doc);
     }
   } catch (error) {
     pending.innerHTML = renderMarkdown(`上传请求中断：${file.name}\n\n${error.message}\n\n如果后端已经收到文件，左侧 Documents 会继续显示处理进度。`);
-    await refreshDocuments();
+    const docs = await refreshDocuments();
+    const matching = docs.find((doc) => doc.original_filename === file.name && doc.status !== "failed");
+    if (matching && matching.status !== "ready") {
+      await streamDocumentProgress(matching.id, pending, matching);
+    }
   }
+}
+
+function streamDocumentProgress(documentId, messageEl, doc) {
+  if (!window.EventSource) {
+    return pollDocumentProgress(documentId, messageEl, doc);
+  }
+  return new Promise((resolve) => {
+    const source = new EventSource(`/api/documents/${documentId}/events`);
+    let closed = false;
+
+    function finish() {
+      if (closed) return;
+      closed = true;
+      source.close();
+      resolve();
+    }
+
+    source.addEventListener("progress", async (event) => {
+      const progress = JSON.parse(event.data);
+      renderProgressMessage(messageEl, documentId, doc, progress);
+      await refreshDocuments();
+      if (progress.stage === "ready" || progress.stage === "failed" || progress.status === "ready" || progress.status === "failed") {
+        finish();
+      }
+    });
+
+    source.onerror = async () => {
+      source.close();
+      await pollDocumentProgress(documentId, messageEl, doc);
+      finish();
+    };
+  });
 }
 
 async function pollDocumentProgress(documentId, messageEl, doc) {
@@ -125,17 +164,22 @@ async function pollDocumentProgress(documentId, messageEl, doc) {
   while (!done) {
     await sleep(1000);
     const progress = await api(`/documents/${documentId}/progress`);
-    messageEl.innerHTML = renderMarkdown(uploadProgressMarkdown(doc.original_filename, {
-      ...progress,
-      document_id: documentId,
-      md5: doc.md5,
-      file_type: doc.file_type,
-      token_count: doc.token_count,
-      chunk_count: doc.chunk_count,
-    }));
+    renderProgressMessage(messageEl, documentId, doc, progress);
     await refreshDocuments();
-    done = progress.stage === "ready" || progress.stage === "failed";
+    done = progress.stage === "ready" || progress.stage === "failed" || progress.status === "ready" || progress.status === "failed";
   }
+}
+
+function renderProgressMessage(messageEl, documentId, doc, progress) {
+  messageEl.innerHTML = renderMarkdown(uploadProgressMarkdown(progress.filename || doc.original_filename, {
+    ...progress,
+    document_id: documentId,
+    md5: progress.md5 || doc.md5,
+    file_type: progress.file_type || doc.file_type,
+    token_count: progress.token_count ?? doc.token_count,
+    chunk_count: progress.chunk_count ?? doc.chunk_count,
+    processed_dir: progress.processed_dir || doc.processed_dir,
+  }));
 }
 
 function uploadProgressMarkdown(filename, progress) {
@@ -160,6 +204,10 @@ function uploadProgressMarkdown(filename, progress) {
     `| md5 | ${(progress.md5 || "-").slice(0, 12)} |`,
     `| token_count | ${progress.token_count ?? "-"} |`,
     `| chunk_count | ${progress.chunk_count ?? "-"} |`,
+    `| current_chunk | ${current}/${total} |`,
+    `| processed_dir | ${progress.processed_dir || "-"} |`,
+    `| progress_transport | SSE / polling fallback |`,
+    `| task_queue | Celery |`,
     `| embedding | Ollama qwen3-embedding:8b |`,
     `| vector_store | FAISS |`,
     `| embedding_store | HDF5 gzip compression_opts=1 |`,

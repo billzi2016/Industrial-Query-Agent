@@ -1,6 +1,6 @@
 # Industrial Query Agent v1 FAISS
 
-Industrial Query Agent v1 is a local-first industrial document RAG system built with Django, Django Ninja, Ollama, FAISS, and HDF5.
+Industrial Query Agent v1 is a local-first industrial document RAG system built with Django, Django Ninja, Ollama, Celery, SSE, FAISS, and HDF5.
 
 This version is the FAISS-based implementation. It supports drag-and-drop document upload, token-aware chunking, Ollama embeddings, HDF5 embedding persistence, FAISS indexing, and multi-turn chat over uploaded documents.
 
@@ -11,6 +11,8 @@ This version is the FAISS-based implementation. It supports drag-and-drop docume
 - Django project: `industrial_query_agent/`
 - Django entrypoint: `industrial_query_agent/manage.py`
 - API layer: Django Ninja
+- Background processing: Celery
+- Progress transport: Server-Sent Events with polling fallback
 - Vector retrieval: FAISS
 - Embedding cache: HDF5 via `h5py`
 
@@ -33,6 +35,8 @@ python manage.py runserver
 
 Open `http://127.0.0.1:8000/`.
 
+By default Celery runs in eager mode, so Redis and a separate worker are not required for local demos.
+
 Recommended development startup:
 
 ```bash
@@ -45,6 +49,25 @@ If port `8000` is already in use:
 ```bash
 bash scripts/dev.sh 127.0.0.1:8001
 ```
+
+## Optional Redis Worker
+
+For real asynchronous processing, change `config.yaml`:
+
+```yaml
+queue:
+  provider: celery
+  mode: redis
+```
+
+Then run Django and Celery separately:
+
+```bash
+python manage.py runserver
+celery -A industrial_query_agent worker -l info
+```
+
+Redis is optional for v1. SQLite remains the default database.
 
 ## Models
 
@@ -81,6 +104,8 @@ PDF parsing requires `pypdf`, which is included in `requirements.txt`.
 - The left document panel is resizable by dragging its divider.
 - The right evidence panel is resizable by dragging its divider.
 - Failed document records show a delete button in the document list.
+- Upload progress is streamed with SSE and falls back to HTTP polling if the stream disconnects.
+- The progress message exposes stage, percentage, MD5, file type, token count, chunk count, current chunk, processed directory, Celery, HDF5, and FAISS details.
 
 ## Processing Layout
 
@@ -122,6 +147,7 @@ query_app/tests/
 ```
 
 The tests mock model calls, so they do not require Ollama or OpenRouter.
+Celery runs in eager mode during tests, so tests do not require Redis.
 
 ## Test Documents
 

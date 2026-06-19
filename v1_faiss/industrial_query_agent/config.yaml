@@ -46,3 +46,11 @@ retrieval:
 hdf5:
   compression: gzip
   compression_opts: 1
+queue:
+  provider: celery
+  mode: eager
+  broker_url: redis://localhost:6379/0
+  result_backend: redis://localhost:6379/1
+progress:
+  transport: sse
+  polling_fallback_seconds: 2

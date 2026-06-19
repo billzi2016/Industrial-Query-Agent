@@ -2,7 +2,7 @@
 
 本目录是 v1 FAISS 方案，用于实现本地优先的工业文档 RAG 查询系统。
 
-当前版本已经实现 Django 页面、Django Ninja API、文件上传、token-aware 切块、Ollama embedding、HDF5 embedding 保存、FAISS 索引、多轮聊天入口和基础测试。
+当前版本已经实现 Django 页面、Django Ninja API、文件上传、Celery 后台任务、SSE 进度推送、token-aware 切块、Ollama embedding、HDF5 embedding 保存、FAISS 索引、多轮聊天入口和基础测试。
 
 ## 目录说明
 
@@ -11,6 +11,8 @@
 - Django 项目：`industrial_query_agent/`
 - Django 入口：`industrial_query_agent/manage.py`
 - API 层：Django Ninja
+- 后台任务：Celery
+- 进度推送：SSE，断开时回退 HTTP polling
 - 向量检索：FAISS
 - Embedding 缓存：HDF5 + `h5py`
 
@@ -33,6 +35,8 @@ python manage.py runserver
 
 然后打开 `http://127.0.0.1:8000/`。
 
+默认 Celery 使用 eager 模式，任务会在 Django 进程内立即执行；本地展示和测试不需要 Redis，也不需要单独启动 worker。
+
 推荐开发启动方式：
 
 ```bash
@@ -47,6 +51,25 @@ bash scripts/dev.sh
 ```bash
 bash scripts/dev.sh 127.0.0.1:8001
 ```
+
+## 可选 Redis Worker
+
+如果要处理长 PDF、批量上传，或者需要真正异步的后台 worker，可以把 `config.yaml` 改成：
+
+```yaml
+queue:
+  provider: celery
+  mode: redis
+```
+
+然后分别启动 Django 和 Celery：
+
+```bash
+python manage.py runserver
+celery -A industrial_query_agent worker -l info
+```
+
+Redis 在 v1 中是可选项，不是必装项。SQLite 仍然是 v1 默认数据库。
 
 ## 默认模型
 
@@ -83,6 +106,8 @@ PDF 解析依赖 `pypdf`，已写入 `requirements.txt`。
 - 左侧文档栏可以拖拽调整宽度。
 - 右侧 Evidence 栏可以拖拽调整宽度。
 - 处理失败的文档会显示删除按钮，可以直接从页面删除失败记录。
+- 上传处理进度通过 SSE 推送；如果 SSE 断开，前端会自动回退到 HTTP 轮询。
+- 进度消息会展示阶段、百分比、MD5、文件类型、token 数、chunk 数、当前 chunk、处理目录、Celery、HDF5 和 FAISS 等技术细节。
 
 ## 文档处理目录
 
@@ -124,6 +149,7 @@ query_app/tests/
 ```
 
 测试会 mock 模型调用，不依赖真实 Ollama 或 OpenRouter。
+测试中 Celery 使用 eager 模式，不需要 Redis。
 
 ## 测试文档
 

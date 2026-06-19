@@ -35,6 +35,10 @@ Industrial Query Agent 是一个面向工业文档、贸易合规、进口限制
 - 向量库：FAISS
 - Embedding 文件保存：HDF5，使用 `h5py`
 - 数据库：SQLite 起步，后续可切换 PostgreSQL
+- 后台任务：Celery
+- 默认任务模式：Celery eager，本地 demo 不强制 Redis
+- 可选任务 broker：Redis，仅在需要真实异步 worker 时启用
+- 进度推送：SSE，前端保留 HTTP polling fallback
 - 文档解析：
   - PDF：`pypdf` 或 `pdfplumber`
   - DOCX：`python-docx`
@@ -117,6 +121,16 @@ retrieval:
 hdf5:
   compression: gzip
   compression_opts: 1
+
+queue:
+  provider: celery
+  mode: eager   # eager | redis
+  broker_url: redis://localhost:6379/0
+  result_backend: redis://localhost:6379/1
+
+progress:
+  transport: sse
+  polling_fallback_seconds: 2
 ```
 
 说明：
@@ -234,6 +248,16 @@ OpenRouter 健康检查内容：
    - 更新 metadata。
 
 文档处理必须有进度状态，避免用户等待时不知道后台在做什么。
+
+后台任务要求：
+
+- 上传 API 只负责保存文件、创建 `Document` 和 `ProcessingJob`，然后提交 Celery task。
+- v1 默认使用 Celery eager 模式，方便本地演示、测试和单机运行，不要求安装 Redis。
+- 如果 `queue.mode=redis`，需要启动 Redis 和 Celery worker，适合长 PDF、批量上传和真实异步处理。
+- 不使用 Django 内部 `threading.Thread` 处理文档，避免 SQLite 锁表、请求生命周期不清晰和测试不稳定。
+- SQLite 保留为 v1 默认数据库；v2 只引入 PostgreSQL + pgvector 作为向量存储方案，不强制改变 v1 的任务与进度架构。
+- Worker 每完成一个阶段都更新 ORM 中的 `ProcessingJob`，前端通过 SSE 接收进度事件。
+- SSE 不可用或断开时，前端回退到 `/api/documents/{id}/progress` 轮询。
 
 处理阶段：
 

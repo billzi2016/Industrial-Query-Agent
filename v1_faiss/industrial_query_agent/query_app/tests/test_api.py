@@ -52,12 +52,30 @@ class V1ApiTests(TestCase):
 
     @patch("rag.processing.embed_texts", side_effect=fake_embed_texts)
     def test_upload_api_returns_document_for_progress_polling(self, _mock_processing_embed):
-        """上传 API 应立即返回文档记录，前端随后轮询 progress。"""
+        """上传 API 应返回文档记录，进度接口暴露完整技术字段。"""
 
         uploaded = SimpleUploadedFile("queued_qsfp.md", b"QSFP-DD module compliance note.", content_type="text/markdown")
         response = self.client.post("/api/documents/upload", {"file": uploaded})
         self.assertEqual(response.status_code, 200, response.content)
         data = response.json()
-        self.assertIn(data["status"], {"queued", "uploaded", "extracting_text", "counting_tokens", "chunking", "embedding", "building_faiss", "saving", "ready"})
+        self.assertEqual(data["status"], "ready")
         progress = self.client.get(f"/api/documents/{data['id']}/progress")
         self.assertEqual(progress.status_code, 200, progress.content)
+        progress_data = progress.json()
+        self.assertEqual(progress_data["document_id"], data["id"])
+        self.assertEqual(progress_data["filename"], "queued_qsfp.md")
+        self.assertEqual(progress_data["stage"], "ready")
+        self.assertEqual(progress_data["file_type"], ".md")
+        self.assertIn("token_count", progress_data)
+        self.assertIn("chunk_count", progress_data)
+
+    @patch("rag.processing.embed_texts", side_effect=fake_embed_texts)
+    def test_document_events_stream_progress_payload(self, _mock_processing_embed):
+        """SSE 应推送和 JSON progress 一致的技术进度 payload。"""
+
+        uploaded = SimpleUploadedFile("sse_qsfp.md", b"QSFP-DD module compliance note.", content_type="text/markdown")
+        document_id = self.client.post("/api/documents/upload", {"file": uploaded}).json()["id"]
+        response = self.client.get(f"/api/documents/{document_id}/events")
+        first_event = next(response.streaming_content).decode("utf-8")
+        self.assertIn("event: progress", first_event)
+        self.assertIn('"stage": "ready"', first_event)

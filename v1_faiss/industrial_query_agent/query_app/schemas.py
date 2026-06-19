@@ -21,6 +21,13 @@ class DocumentOut(Schema):
 
 class ProgressOut(Schema):
     document_id: int
+    filename: str
+    status: str
+    md5: str
+    file_type: str
+    token_count: int
+    chunk_count: int
+    processed_dir: str
     stage: str
     progress: int
     current_count: int

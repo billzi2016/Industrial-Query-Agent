@@ -1,6 +1,9 @@
 """v1 FAISS 方案的 Django 配置。"""
 
+import os
 from pathlib import Path
+
+import yaml
 
 # Build paths inside the project like this: BASE_DIR / 'subdir'.
 BASE_DIR = Path(__file__).resolve().parent.parent
@@ -110,3 +113,24 @@ STATICFILES_DIRS = [BASE_DIR / "static"]
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 DATA_UPLOAD_MAX_MEMORY_SIZE = 100 * 1024 * 1024
 FILE_UPLOAD_MAX_MEMORY_SIZE = 100 * 1024 * 1024
+
+
+def _load_project_config() -> dict:
+    """读取项目配置；settings 阶段只使用轻量 YAML，不引入业务模块。"""
+
+    config_path = BASE_DIR / "config.yaml"
+    if not config_path.exists():
+        return {}
+    with config_path.open("r", encoding="utf-8") as fh:
+        return yaml.safe_load(fh) or {}
+
+
+_PROJECT_CONFIG = _load_project_config()
+_QUEUE_CONFIG = _PROJECT_CONFIG.get("queue", {})
+_QUEUE_MODE = os.environ.get("IQA_QUEUE_MODE", _QUEUE_CONFIG.get("mode", "eager")).lower()
+
+# Celery 默认 eager：不要求 Redis，上传流程仍走 Celery task 入口，测试也不会启动线程。
+CELERY_TASK_ALWAYS_EAGER = _QUEUE_MODE != "redis"
+CELERY_TASK_EAGER_PROPAGATES = True
+CELERY_BROKER_URL = os.environ.get("CELERY_BROKER_URL", _QUEUE_CONFIG.get("broker_url", "memory://"))
+CELERY_RESULT_BACKEND = os.environ.get("CELERY_RESULT_BACKEND", _QUEUE_CONFIG.get("result_backend", "cache+memory://"))

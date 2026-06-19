@@ -6,11 +6,10 @@ import hashlib
 import json
 import re
 import shutil
-import threading
 from pathlib import Path
 
+from django.conf import settings
 from django.core.files.uploadedfile import UploadedFile
-from django.db import close_old_connections
 from django.utils import timezone
 
 from rag.chunker import chunk_text
@@ -87,12 +86,14 @@ def process_upload(uploaded_file: UploadedFile):
 
 
 def enqueue_upload(uploaded_file: UploadedFile):
-    """保存上传文件并启动后台处理线程，立即返回 Document。
+    """保存上传文件并提交 Celery 任务，立即返回 Document。
 
-    前端拿到 document_id 后可以轮询 `/progress` 展示阶段和百分比。
+    默认 eager 模式下 task 会同步执行；Redis 模式下由独立 worker 异步执行。
+    前端拿到 document_id 后通过 SSE 或 polling 展示阶段和百分比。
     """
 
     from query_app.models import Document, ProcessingJob
+    from rag.tasks import process_document_task
 
     temp_path = save_uploaded_file(uploaded_file)
     suffix = temp_path.suffix.lower()
@@ -118,23 +119,10 @@ def enqueue_upload(uploaded_file: UploadedFile):
         progress=1,
     )
     ProcessingJob.objects.create(document=document, stage="queued", progress=1)
-    thread = threading.Thread(target=_process_document_in_background, args=(document.id, str(temp_path), uploaded_file.name, md5), daemon=True)
-    thread.start()
+    process_document_task.delay(document.id, str(temp_path), uploaded_file.name, md5)
+    if settings.CELERY_TASK_ALWAYS_EAGER:
+        document.refresh_from_db()
     return document
-
-
-def _process_document_in_background(document_id: int, temp_path: str, filename: str, md5: str) -> None:
-    """后台线程入口。每个线程重新取 ORM 对象，避免跨线程共享连接。"""
-
-    close_old_connections()
-    try:
-        from query_app.models import Document
-
-        document = Document.objects.get(id=document_id)
-        job = document.jobs.order_by("-created_at").first()
-        _process_document(document, job, Path(temp_path), filename, md5)
-    finally:
-        close_old_connections()
 
 
 def _process_document(document, job, temp_path: Path, filename: str, md5: str):

@@ -16,6 +16,7 @@ from rag.processing import document_artifacts_ready, enqueue_upload
 from rag.retriever import retrieve_chunks
 from rag.tokenizer import count_tokens
 from query_app.models import ChatMessage, Conversation, Document
+from query_app.progress import build_progress_payload
 from query_app.schemas import ChatIn, ChatOut, DocumentOut, ProgressOut
 
 api = NinjaAPI(title="Industrial Query Agent v1 API")
@@ -89,10 +90,7 @@ def delete_document(request, document_id: int):
 @api.get("/documents/{document_id}/progress", response=ProgressOut)
 def document_progress(request, document_id: int):
     document = Document.objects.get(id=document_id)
-    job = document.jobs.order_by("-updated_at").first()
-    if not job:
-        return {"document_id": document.id, "stage": document.status, "progress": document.progress, "current_count": 0, "total_count": 0, "error_message": document.error_message}
-    return {"document_id": document.id, "stage": job.stage, "progress": job.progress, "current_count": job.current_count, "total_count": job.total_count, "error_message": job.error_message}
+    return build_progress_payload(document)
 
 
 @api.post("/chat", response=ChatOut)
