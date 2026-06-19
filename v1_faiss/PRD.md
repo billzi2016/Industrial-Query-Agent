@@ -26,6 +26,7 @@ Industrial Query Agent 是一个面向工业文档、贸易合规、进口限制
 ## 3. 技术栈
 
 - Web 框架：Django
+- API 框架：Django Ninja
 - 前端：Django Template + 原生 HTML/CSS/JS
 - 本地模型服务：Ollama
 - Embedding 模型：`qwen3-embedding:8b`
@@ -470,6 +471,8 @@ FAISS 保存要求：
 
 ## 14. 后端接口草案
 
+接口层使用 Django Ninja。页面仍使用 Django Template，上传、进度、聊天、健康检查等 JSON API 统一挂到 Ninja API router。
+
 ```text
 GET  /                  # 工作台页面
 GET  /health/providers/ # Provider 健康检查
@@ -549,66 +552,72 @@ POST /chat/<id>/compress/ # 手动触发上下文压缩
 
 ```text
 Industrial-Query-Agent/
-  PRD.md
-  config.yaml
-  manage.py
-  requirements.txt
-  documents/
-    raw/
-      standards/
-      us_commerce/
-      import_restrictions/
-      device_manuals/
-      datasheets/
-      uploads/
-    processed/
-      <document_id>/
-        original/
-        text/
-        chunks/
-        embeddings/
-        faiss/
-        metadata/
-    samples/
-  rag/
-    __init__.py
-    config.py
-    providers/
-      __init__.py
-      base.py
-      ollama.py
-    health.py
-    tokenizer.py
-    loaders.py
-    chunker.py
-    embeddings.py
-    hdf5_store.py
-    faiss_store.py
-    retriever.py
-    llm.py
-    conversation.py
-    processing.py
-  web/
-    __init__.py
-    settings.py
-    urls.py
-    wsgi.py
-    asgi.py
-  query_app/
-    __init__.py
-    models.py
-    views.py
-    urls.py
-    forms.py
-    services.py
-    tasks.py
-    templates/
+  v1_faiss/
+    PRD.md
+    README.md
+    industrial_query_agent/
+      manage.py
+      config.yaml
+      requirements.txt
+      documents/
+        raw/
+          standards/
+          us_commerce/
+          import_restrictions/
+          device_manuals/
+          datasheets/
+          uploads/
+        processed/
+          <document_id>/
+            original/
+            text/
+            chunks/
+            embeddings/
+            faiss/
+            metadata/
+        samples/
+      rag/
+        __init__.py
+        config.py
+        providers/
+          __init__.py
+          base.py
+          ollama.py
+          openrouter.py
+        health.py
+        tokenizer.py
+        loaders.py
+        chunker.py
+        embeddings.py
+        hdf5_store.py
+        faiss_store.py
+        retriever.py
+        llm.py
+        conversation.py
+        processing.py
       query_app/
-        workspace.html
-    static/
-      query_app/
-        app.css
-        app.js
+        __init__.py
+        models.py
+        api.py
+        schemas.py
+        views.py
+        urls.py
+        forms.py
+        services.py
+        tasks.py
+        templates/
+          query_app/
+            workspace.html
+        static/
+          query_app/
+            app.css
+            app.js
+      industrial_query_agent/
+        __init__.py
+        settings.py
+        urls.py
+        wsgi.py
+        asgi.py
 ```
 
 ## 17. 回答规范
@@ -635,22 +644,23 @@ Industrial-Query-Agent/
 2. 创建 `config.yaml` 和配置读取模块。
 3. 实现 provider 抽象和 Ollama provider。
 4. 实现 provider 健康检查。
-5. 实现上传页面和拖拽上传。
-6. 实现文档 MD5、目录创建和 metadata 保存。
-7. 实现文档转 text。
-8. 实现 `cl100k_base` token 统计。
-9. 实现 token-aware chunking。
-10. 实现 embedding 计算和进度记录。
-11. 使用 HDF5 保存 embedding。
-12. 使用 FAISS 保存向量索引。
-13. 实现文档列表和处理进度条。
-14. 实现 RAG 检索。
-15. 实现短文档直塞逻辑。
-16. 实现多轮对话。
-17. 实现 100k token 阈值压缩。
-18. 实现引用来源展示。
-19. 下载并整理公开工业/合规文档。
-20. 做端到端测试和 UI 调整。
+5. 接入 Django Ninja，定义健康检查、上传、进度和聊天 API。
+6. 实现上传页面和拖拽上传。
+7. 实现文档 MD5、目录创建和 metadata 保存。
+8. 实现文档转 text。
+9. 实现 `cl100k_base` token 统计。
+10. 实现 token-aware chunking。
+11. 实现 embedding 计算和进度记录。
+12. 使用 HDF5 保存 embedding。
+13. 使用 FAISS 保存向量索引。
+14. 实现文档列表和处理进度条。
+15. 实现 RAG 检索。
+16. 实现短文档直塞逻辑。
+17. 实现多轮对话。
+18. 实现 100k token 阈值压缩。
+19. 实现引用来源展示。
+20. 下载并整理公开工业/合规文档。
+21. 做端到端测试和 UI 调整。
 
 ## 19. 非目标
 

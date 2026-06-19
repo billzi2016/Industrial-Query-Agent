@@ -27,6 +27,7 @@ Industrial Query Agent v2 是一个基于 Django、Ollama、PostgreSQL 和 pgvec
 ## 3. 技术栈
 
 - Web 框架：Django
+- API 框架：Django Ninja
 - 前端：Django Template + 原生 HTML/CSS/JS
 - 数据库：PostgreSQL
 - 向量检索：pgvector
@@ -105,6 +106,7 @@ CREATE EXTENSION IF NOT EXISTS vector;
 
 ```text
 Django
+django-ninja
 psycopg[binary]
 pgvector
 PyYAML
@@ -118,6 +120,7 @@ numpy
 
 说明：
 
+- `django-ninja` 用于定义健康检查、上传、进度和聊天 API。
 - `psycopg[binary]` 用于 Django 连接 PostgreSQL。
 - `pgvector` 提供 Python/Django 集成。
 - `tiktoken` 用于 `cl100k_base` 精确 token 统计。
@@ -727,6 +730,8 @@ class DocumentChunk(models.Model):
 
 ## 21. 后端接口草案
 
+接口层使用 Django Ninja。页面仍使用 Django Template，上传、进度、聊天、健康检查等 JSON API 统一挂到 Ninja API router。
+
 ```text
 GET  /                  # 工作台页面
 GET  /health/providers/ # Provider 健康检查
@@ -743,66 +748,69 @@ POST /chat/<id>/compress/ # 手动触发上下文压缩
 
 ```text
 Industrial-Query-Agent/
-  prd_v1/
+  v2_pgvector/
     PRD.md
-  prd_v2/
-    PRD.md
-  config.yaml
-  manage.py
-  requirements.txt
-  documents/
-    raw/
-      standards/
-      us_commerce/
-      import_restrictions/
-      device_manuals/
-      datasheets/
-      uploads/
-    processed/
-      <document_id>/
-        original/
-        text/
-        chunks/
-        metadata/
-    samples/
-  rag/
-    __init__.py
-    config.py
-    providers/
-      __init__.py
-      base.py
-      ollama.py
-    health.py
-    tokenizer.py
-    loaders.py
-    chunker.py
-    embeddings.py
-    pgvector_store.py
-    retriever.py
-    llm.py
-    conversation.py
-    processing.py
-  web/
-    __init__.py
-    settings.py
-    urls.py
-    wsgi.py
-    asgi.py
-  query_app/
-    __init__.py
-    models.py
-    views.py
-    urls.py
-    forms.py
-    services.py
-    tasks.py
-    templates/
+    README.md
+    industrial_query_agent/
+      manage.py
+      config.yaml
+      requirements.txt
+      documents/
+        raw/
+          standards/
+          us_commerce/
+          import_restrictions/
+          device_manuals/
+          datasheets/
+          uploads/
+        processed/
+          <document_id>/
+            original/
+            text/
+            chunks/
+            metadata/
+        samples/
+      rag/
+        __init__.py
+        config.py
+        providers/
+          __init__.py
+          base.py
+          ollama.py
+          openrouter.py
+        health.py
+        tokenizer.py
+        loaders.py
+        chunker.py
+        embeddings.py
+        pgvector_store.py
+        retriever.py
+        llm.py
+        conversation.py
+        processing.py
       query_app/
-        workspace.html
-    static/
-      query_app/
-        app.css
-        app.js
+        __init__.py
+        models.py
+        api.py
+        schemas.py
+        views.py
+        urls.py
+        forms.py
+        services.py
+        tasks.py
+        templates/
+          query_app/
+            workspace.html
+        static/
+          query_app/
+            app.css
+            app.js
+      industrial_query_agent/
+        __init__.py
+        settings.py
+        urls.py
+        wsgi.py
+        asgi.py
 ```
 
 ## 23. 回答规范
@@ -832,22 +840,23 @@ Industrial-Query-Agent/
 5. 配置 Django 连接 PostgreSQL。
 6. 实现 provider 抽象和 Ollama provider。
 7. 实现 provider 健康检查。
-8. 创建 Document、DocumentChunk、Conversation、ChatMessage、ProcessingJob 模型。
-9. 实现上传页面和拖拽上传。
-10. 实现文档 MD5、目录创建和 metadata 保存。
-11. 实现文档转 text。
-12. 实现 `cl100k_base` token 统计。
-13. 实现 token-aware chunking。
-14. 实现 embedding 计算和进度记录。
-15. 将 chunks 和 embeddings 写入 PostgreSQL。
-16. 创建 pgvector 检索逻辑。
-17. 实现文档列表和处理进度条。
-18. 实现短文档直塞逻辑。
-19. 实现多轮对话。
-20. 实现 100k token 阈值压缩。
-21. 实现引用来源展示。
-22. 下载并整理公开工业/合规文档。
-23. 做端到端测试和 UI 调整。
+8. 接入 Django Ninja，定义健康检查、上传、进度和聊天 API。
+9. 创建 Document、DocumentChunk、Conversation、ChatMessage、ProcessingJob 模型。
+10. 实现上传页面和拖拽上传。
+11. 实现文档 MD5、目录创建和 metadata 保存。
+12. 实现文档转 text。
+13. 实现 `cl100k_base` token 统计。
+14. 实现 token-aware chunking。
+15. 实现 embedding 计算和进度记录。
+16. 将 chunks 和 embeddings 写入 PostgreSQL。
+17. 创建 pgvector 检索逻辑。
+18. 实现文档列表和处理进度条。
+19. 实现短文档直塞逻辑。
+20. 实现多轮对话。
+21. 实现 100k token 阈值压缩。
+22. 实现引用来源展示。
+23. 下载并整理公开工业/合规文档。
+24. 做端到端测试和 UI 调整。
 
 ## 25. 非目标
 
