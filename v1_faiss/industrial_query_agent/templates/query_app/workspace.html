@@ -1,0 +1,25 @@
+{% load static %}
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Industrial Query Agent v1</title>
+    <link rel="stylesheet" href="{% static 'query_app/app.css' %}">
+  </head>
+  <body>
+    <main class="workspace">
+      <aside id="sidebar" class="panel documents">
+        <header><h1>Industrial Query Agent</h1><p>v1</p></header>
+        <section id="dropzone" class="dropzone"><strong>拖拽文件上传</strong><span>支持 PDF / TXT / MD / DOCX</span><input id="fileInput" type="file" accept=".pdf,.txt,.md,.docx"></section>
+        <section><h2>Provider</h2><div id="health" class="health-card">checking...</div></section>
+        <section><h2>Documents</h2><div id="documents"></div></section>
+      </aside>
+      <div id="sidebarResizer" class="sidebar-resizer" aria-hidden="true"></div>
+      <section class="panel chat"><div id="messages" class="messages"></div><form id="chatForm" class="composer"><textarea id="question" placeholder="例如：QSFP-DD 模块进口美国需要遵守哪些法规？"></textarea><button type="submit">查询</button></form></section>
+      <div id="evidenceResizer" class="evidence-resizer" aria-hidden="true"></div>
+      <aside id="evidencePanel" class="panel evidence"><h2>Evidence</h2><div id="evidence"></div></aside>
+    </main>
+    <script src="{% static 'query_app/app.js' %}"></script>
+  </body>
+</html>

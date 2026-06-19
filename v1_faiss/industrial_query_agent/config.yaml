@@ -1,0 +1,48 @@
+app:
+  name: Industrial Query Agent
+  debug: true
+storage:
+  documents_dir: documents
+  raw_dir: documents/raw
+  processed_dir: documents/processed
+  vector_dir: documents/vector
+tokenizer:
+  name: cl100k_base
+context:
+  model_max_tokens: 128000
+  safe_working_tokens: 100000
+  direct_context_threshold_tokens: 64000
+  conversation_compress_threshold_tokens: 100000
+  reserved_answer_tokens: 12000
+  reserved_system_tokens: 4000
+  recent_turns_keep_raw: 6
+chunking:
+  chunk_size_tokens: 1600
+  chunk_overlap_tokens: 240
+providers:
+  embedding:
+    active: ollama
+    ollama:
+      base_url: http://localhost:11434
+      model: qwen3-embedding:8b
+      timeout_seconds: 120
+  chat:
+    active: ollama
+    ollama:
+      base_url: http://localhost:11434
+      model: gpt-oss:120b
+      timeout_seconds: 300
+    openrouter:
+      base_url: https://openrouter.ai/api/v1
+      api_key_env: OPENROUTER_API_KEY
+      model: openai/gpt-oss-120b
+      timeout_seconds: 300
+      site_url_env: OPENROUTER_SITE_URL
+      app_name_env: OPENROUTER_APP_NAME
+retrieval:
+  vector_store: faiss
+  top_k: 8
+  max_context_tokens_from_chunks: 40000
+hdf5:
+  compression: gzip
+  compression_opts: 1

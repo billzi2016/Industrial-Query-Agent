@@ -1,0 +1,41 @@
+"""API 测试。"""
+
+import shutil
+from pathlib import Path
+from unittest.mock import patch
+
+from django.core.files.uploadedfile import SimpleUploadedFile
+from django.test import Client, TestCase
+
+from query_app.models import Document
+from query_app.tests.helpers import fake_embed_texts
+
+PROJECT_DIR = Path(__file__).resolve().parents[2]
+
+
+class V1ApiTests(TestCase):
+    def setUp(self): self.client = Client()
+    def tearDown(self): shutil.rmtree(PROJECT_DIR / "documents", ignore_errors=True)
+
+    def test_provider_health_api_uses_compact_payload(self):
+        payload = {"ok": True, "embedding": {"ok": True, "status": "ready", "details": {"provider": "ollama", "model": "qwen3-embedding:8b", "model_count": 3}}, "chat": {"ok": True, "status": "ready", "details": {"provider": "ollama", "model": "gpt-oss:120b", "model_count": 3}}}
+        with patch("query_app.api.check_providers", return_value=payload):
+            data = self.client.get("/api/health/providers").json()
+        self.assertNotIn("models", data["embedding"]["details"])
+
+    def test_delete_failed_document_record_does_not_delete_project(self):
+        document = Document.objects.create(original_filename="bad.pdf", file_path="", md5="0"*32, file_type=".pdf", status="failed")
+        response = self.client.delete(f"/api/documents/{document.id}")
+        self.assertEqual(response.status_code, 200, response.content)
+        self.assertTrue((PROJECT_DIR / "manage.py").exists())
+        self.assertFalse(Document.objects.filter(id=document.id).exists())
+
+    @patch("rag.processing.embed_texts", side_effect=fake_embed_texts)
+    @patch("rag.retriever.embed_texts", side_effect=fake_embed_texts)
+    @patch("rag.llm.chat", return_value="QSFP-DD 合规回答")
+    def test_chat_api_returns_answer_and_citations(self, _mock_chat, _mock_retriever_embed, _mock_processing_embed):
+        uploaded = SimpleUploadedFile("ear_qsfp.md", b"QSFP-DD module compliance note.", content_type="text/markdown")
+        document_id = self.client.post("/api/documents/upload", {"file": uploaded}).json()["id"]
+        response = self.client.post("/api/chat", data={"question": "QSFP-DD?", "document_ids": [document_id]}, content_type="application/json")
+        self.assertEqual(response.status_code, 200, response.content)
+        self.assertEqual(response.json()["citations"][0]["document_id"], document_id)

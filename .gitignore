@@ -1,0 +1,12 @@
+__pycache__/
+*.py[cod]
+.env
+.DS_Store
+
+# Django local runtime files
+db.sqlite3
+*/industrial_query_agent/db.sqlite3
+
+# Uploaded and processed industrial documents can be large or sensitive.
+*/industrial_query_agent/documents/
+test_docs/

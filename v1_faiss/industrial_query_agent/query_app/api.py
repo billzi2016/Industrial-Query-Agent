@@ -1,0 +1,135 @@
+"""Django Ninja API。"""
+
+from __future__ import annotations
+
+import shutil
+from pathlib import Path
+
+from ninja import File, NinjaAPI
+from ninja.files import UploadedFile
+
+from rag.config import load_config, storage_path
+from rag.health import check_providers
+from rag.processing import document_artifacts_ready, process_upload
+from rag.retriever import retrieve_chunks
+from rag.tokenizer import count_tokens
+from query_app.models import ChatMessage, Conversation, Document
+from query_app.schemas import ChatIn, ChatOut, DocumentOut, ProgressOut
+
+api = NinjaAPI(title="Industrial Query Agent v1 API")
+
+
+@api.get("/health/providers")
+def provider_health(request):
+    return check_providers()
+
+
+@api.post("/documents/upload", response=DocumentOut)
+def upload_document(request, file: UploadedFile = File(...)):
+    return process_upload(file)
+
+
+@api.get("/documents", response=list[DocumentOut])
+def list_documents(request):
+    return list(Document.objects.order_by("-created_at"))
+
+
+def _safe_remove_under_documents(path_value: str) -> None:
+    """只允许删除 documents/ 下的子路径，防止空路径或 '.' 误删项目目录。"""
+
+    if not path_value:
+        return
+    path = Path(path_value).resolve()
+    documents_root = storage_path("documents_dir").resolve()
+    if path in {documents_root, documents_root.parent}:
+        return
+    if documents_root not in path.parents:
+        return
+    if path.exists():
+        if path.is_dir():
+            shutil.rmtree(path, ignore_errors=True)
+        else:
+            path.unlink(missing_ok=True)
+
+
+@api.delete("/documents/{document_id}")
+def delete_document(request, document_id: int):
+    """删除文档记录和安全范围内的落盘文件。"""
+
+    document = Document.objects.get(id=document_id)
+    _safe_remove_under_documents(document.processed_dir)
+    _safe_remove_under_documents(document.file_path)
+    document.delete()
+    return {"ok": True, "document_id": document_id}
+
+
+@api.get("/documents/{document_id}/progress", response=ProgressOut)
+def document_progress(request, document_id: int):
+    document = Document.objects.get(id=document_id)
+    job = document.jobs.order_by("-updated_at").first()
+    if not job:
+        return {"document_id": document.id, "stage": document.status, "progress": document.progress, "current_count": 0, "total_count": 0, "error_message": document.error_message}
+    return {"document_id": document.id, "stage": job.stage, "progress": job.progress, "current_count": job.current_count, "total_count": job.total_count, "error_message": job.error_message}
+
+
+@api.post("/chat", response=ChatOut)
+def chat(request, payload: ChatIn):
+    from rag.conversation import maybe_compress_history
+    from rag.llm import chat as call_llm
+
+    conversation = Conversation.objects.get(id=payload.conversation_id) if payload.conversation_id else Conversation.objects.create(title=payload.question[:80])
+    maybe_compress_history(conversation)
+    documents = _select_documents(payload)
+    if not documents:
+        raise ValueError("没有可查询的 ready 文档，请先上传并处理文档。")
+    direct_threshold = int(load_config()["context"]["direct_context_threshold_tokens"])
+    citations = []
+    if sum(d.token_count for d in documents) < direct_threshold:
+        mode = "direct_context"
+        evidence = _build_direct_evidence(documents, citations)
+    else:
+        mode = "rag"
+        evidence = _build_rag_evidence(payload.question, documents, citations)
+    answer = call_llm(_build_messages(conversation, payload.question, evidence))
+    ChatMessage.objects.create(conversation=conversation, role="user", content=payload.question, token_count=count_tokens(payload.question))
+    ChatMessage.objects.create(conversation=conversation, role="assistant", content=answer, token_count=count_tokens(answer), citations=citations)
+    return {"conversation_id": conversation.id, "answer": answer, "citations": citations, "mode": mode}
+
+
+def _select_documents(payload: ChatIn):
+    queryset = Document.objects.filter(status="ready").order_by("-created_at")
+    if payload.document_ids:
+        queryset = queryset.filter(id__in=payload.document_ids)
+    ready = []
+    for document in queryset:
+        if document_artifacts_ready(document):
+            ready.append(document)
+        else:
+            document.status = "failed"
+            document.error_message = "文档记录为 ready，但落盘处理文件缺失，请重新上传。"
+            document.save(update_fields=["status", "error_message", "updated_at"])
+    return ready
+
+
+def _build_direct_evidence(documents: list[Document], citations: list[dict]) -> str:
+    parts = []
+    for document in documents:
+        parts.append(f"[document:{document.id} {document.original_filename}]\n{Path(document.extracted_text_path).read_text(encoding='utf-8')}")
+        citations.append({"document_id": document.id, "filename": document.original_filename, "mode": "direct_context"})
+    return "\n\n".join(parts)
+
+
+def _build_rag_evidence(question: str, documents: list[Document], citations: list[dict]) -> str:
+    parts = []
+    for item in retrieve_chunks(question, documents):
+        chunk = item["chunk"]
+        parts.append(f"[document:{chunk.document_id} chunk:{chunk.id} score:{item['score']:.4f}]\n{chunk.text}")
+        citations.append({"document_id": chunk.document_id, "chunk_id": chunk.id, "filename": chunk.document.original_filename, "score": item["score"]})
+    return "\n\n".join(parts)
+
+
+def _build_messages(conversation: Conversation, question: str, evidence: str) -> list[dict]:
+    history = "\n".join(f"{m.role}: {m.content}" for m in reversed(conversation.messages.order_by("-created_at")[:12]))
+    system = "你是工业文档和合规资料 RAG 查询助手。回答必须基于给定证据，引用来源，不确定时说明需要人工法律或合规复核。"
+    user = f"会话摘要：\n{conversation.summary or '无'}\n\n最近对话：\n{history or '无'}\n\n证据：\n{evidence or '无'}\n\n用户问题：{question}"
+    return [{"role": "system", "content": system}, {"role": "user", "content": user}]
