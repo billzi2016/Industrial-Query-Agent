@@ -10,6 +10,7 @@ from django.test import Client, TestCase
 
 from query_app.models import Document
 from query_app.tests.helpers import fake_embed_texts
+from rag.processing import process_upload
 
 PROJECT_DIR = Path(__file__).resolve().parents[2]
 
@@ -44,7 +45,19 @@ class V1ApiTests(TestCase):
     @patch("rag.llm.chat", return_value="QSFP-DD 合规回答")
     def test_chat_api_returns_answer_and_citations(self, _mock_chat, _mock_retriever_embed, _mock_processing_embed):
         uploaded = SimpleUploadedFile("ear_qsfp.md", b"QSFP-DD module compliance note.", content_type="text/markdown")
-        document_id = self.client.post("/api/documents/upload", {"file": uploaded}).json()["id"]
+        document_id = process_upload(uploaded).id
         response = self.client.post("/api/chat", data={"question": "QSFP-DD?", "document_ids": [document_id]}, content_type="application/json")
         self.assertEqual(response.status_code, 200, response.content)
         self.assertEqual(response.json()["citations"][0]["document_id"], document_id)
+
+    @patch("rag.processing.embed_texts", side_effect=fake_embed_texts)
+    def test_upload_api_returns_document_for_progress_polling(self, _mock_processing_embed):
+        """上传 API 应立即返回文档记录，前端随后轮询 progress。"""
+
+        uploaded = SimpleUploadedFile("queued_qsfp.md", b"QSFP-DD module compliance note.", content_type="text/markdown")
+        response = self.client.post("/api/documents/upload", {"file": uploaded})
+        self.assertEqual(response.status_code, 200, response.content)
+        data = response.json()
+        self.assertIn(data["status"], {"queued", "uploaded", "extracting_text", "counting_tokens", "chunking", "embedding", "building_faiss", "saving", "ready"})
+        progress = self.client.get(f"/api/documents/{data['id']}/progress")
+        self.assertEqual(progress.status_code, 200, progress.content)

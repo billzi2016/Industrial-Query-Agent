@@ -79,6 +79,7 @@ function renderDocument(doc) {
         <div class="doc-name" title="${doc.original_filename}">${doc.original_filename}</div>
         <div class="doc-meta">${doc.status} · ${doc.token_count} tokens · ${doc.chunk_count} chunks</div>
         <progress value="${doc.progress}" max="100"></progress>
+        <div class="doc-tech">id=${doc.id} · md5=${doc.md5.slice(0, 8)} · type=${doc.file_type}</div>
         ${error}
         <div class="doc-actions">${actions}</div>
       </div>
@@ -90,15 +91,84 @@ async function uploadFile(file) {
   const formData = new FormData();
   formData.append("file", file);
   appendMessage("user", `上传文件：${file.name}`);
-  const pending = appendMessage("assistant", `正在上传并处理：${file.name}\n请等待，PDF 解析和 embedding 可能需要一些时间。`);
+  const pending = appendMessage("assistant", uploadProgressMarkdown(file.name, {
+    stage: "uploading",
+    progress: 0,
+    current_count: 0,
+    total_count: 0,
+  }));
   try {
     const doc = await api("/documents/upload", { method: "POST", body: formData });
-    pending.textContent = `处理完成：${doc.original_filename}\n状态：${doc.status}\nchunk：${doc.chunk_count}`;
+    pending.innerHTML = renderMarkdown(uploadProgressMarkdown(doc.original_filename, {
+      stage: doc.status,
+      progress: doc.progress,
+      current_count: 0,
+      total_count: doc.chunk_count,
+      document_id: doc.id,
+      token_count: doc.token_count,
+      chunk_count: doc.chunk_count,
+      md5: doc.md5,
+      file_type: doc.file_type,
+    }));
     await refreshDocuments();
+    if (doc.status !== "ready" && doc.status !== "failed") {
+      await pollDocumentProgress(doc.id, pending, doc);
+    }
   } catch (error) {
-    pending.innerHTML = renderMarkdown(`上传或处理失败：${file.name}\n\n${error.message}`);
+    pending.innerHTML = renderMarkdown(`上传请求中断：${file.name}\n\n${error.message}\n\n如果后端已经收到文件，左侧 Documents 会继续显示处理进度。`);
     await refreshDocuments();
   }
+}
+
+async function pollDocumentProgress(documentId, messageEl, doc) {
+  let done = false;
+  while (!done) {
+    await sleep(1000);
+    const progress = await api(`/documents/${documentId}/progress`);
+    messageEl.innerHTML = renderMarkdown(uploadProgressMarkdown(doc.original_filename, {
+      ...progress,
+      document_id: documentId,
+      md5: doc.md5,
+      file_type: doc.file_type,
+      token_count: doc.token_count,
+      chunk_count: doc.chunk_count,
+    }));
+    await refreshDocuments();
+    done = progress.stage === "ready" || progress.stage === "failed";
+  }
+}
+
+function uploadProgressMarkdown(filename, progress) {
+  const pct = progress.progress ?? 0;
+  const current = progress.current_count ?? 0;
+  const total = progress.total_count ?? 0;
+  const stage = progress.stage || "queued";
+  const bars = Math.max(0, Math.min(20, Math.round(pct / 5)));
+  const bar = "█".repeat(bars) + "░".repeat(20 - bars);
+  return [
+    `### 文档处理进度`,
+    ``,
+    `**文件**：${filename}`,
+    `**阶段**：${stage}`,
+    `**进度**：${pct}%  \`${bar}\``,
+    `**Chunk 进度**：${current}/${total}`,
+    ``,
+    `| 技术项 | 值 |`,
+    `|---|---|`,
+    `| document_id | ${progress.document_id ?? "-"} |`,
+    `| file_type | ${progress.file_type ?? "-"} |`,
+    `| md5 | ${(progress.md5 || "-").slice(0, 12)} |`,
+    `| token_count | ${progress.token_count ?? "-"} |`,
+    `| chunk_count | ${progress.chunk_count ?? "-"} |`,
+    `| embedding | Ollama qwen3-embedding:8b |`,
+    `| vector_store | FAISS |`,
+    `| embedding_store | HDF5 gzip compression_opts=1 |`,
+    progress.error_message ? `\n**错误**：${progress.error_message}` : "",
+  ].filter(Boolean).join("\n");
+}
+
+function sleep(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
 function selectedDocumentIds() {

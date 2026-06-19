@@ -6,9 +6,11 @@ import hashlib
 import json
 import re
 import shutil
+import threading
 from pathlib import Path
 
 from django.core.files.uploadedfile import UploadedFile
+from django.db import close_old_connections
 from django.utils import timezone
 
 from rag.chunker import chunk_text
@@ -81,12 +83,71 @@ def process_upload(uploaded_file: UploadedFile):
 
     document = Document.objects.create(original_filename=uploaded_file.name, file_path=str(temp_path), md5=md5, file_type=suffix, source_category="uploads", status="uploaded")
     job = ProcessingJob.objects.create(document=document, stage="uploaded", progress=0)
+    return _process_document(document, job, temp_path, uploaded_file.name, md5)
+
+
+def enqueue_upload(uploaded_file: UploadedFile):
+    """保存上传文件并启动后台处理线程，立即返回 Document。
+
+    前端拿到 document_id 后可以轮询 `/progress` 展示阶段和百分比。
+    """
+
+    from query_app.models import Document, ProcessingJob
+
+    temp_path = save_uploaded_file(uploaded_file)
+    suffix = temp_path.suffix.lower()
+    if suffix not in SUPPORTED_EXTENSIONS:
+        temp_path.unlink(missing_ok=True)
+        raise ValueError(f"不支持的文件类型：{suffix}")
+    md5 = calculate_md5(temp_path)
+    for existing in Document.objects.filter(md5=md5, status="ready").order_by("-created_at"):
+        if document_artifacts_ready(existing):
+            temp_path.unlink(missing_ok=True)
+            return existing
+        existing.status = "failed"
+        existing.error_message = "文档记录为 ready，但落盘处理文件缺失，请重新上传。"
+        existing.save(update_fields=["status", "error_message", "updated_at"])
+
+    document = Document.objects.create(
+        original_filename=uploaded_file.name,
+        file_path=str(temp_path),
+        md5=md5,
+        file_type=suffix,
+        source_category="uploads",
+        status="queued",
+        progress=1,
+    )
+    ProcessingJob.objects.create(document=document, stage="queued", progress=1)
+    thread = threading.Thread(target=_process_document_in_background, args=(document.id, str(temp_path), uploaded_file.name, md5), daemon=True)
+    thread.start()
+    return document
+
+
+def _process_document_in_background(document_id: int, temp_path: str, filename: str, md5: str) -> None:
+    """后台线程入口。每个线程重新取 ORM 对象，避免跨线程共享连接。"""
+
+    close_old_connections()
     try:
-        processed_dir = storage_path("processed_dir") / build_document_slug(uploaded_file.name, md5)
+        from query_app.models import Document
+
+        document = Document.objects.get(id=document_id)
+        job = document.jobs.order_by("-created_at").first()
+        _process_document(document, job, Path(temp_path), filename, md5)
+    finally:
+        close_old_connections()
+
+
+def _process_document(document, job, temp_path: Path, filename: str, md5: str):
+    """执行真正的文档处理流水线。"""
+
+    from query_app.models import DocumentChunk
+
+    try:
+        processed_dir = storage_path("processed_dir") / build_document_slug(filename, md5)
         original_dir, text_dir, chunks_dir, metadata_dir = (processed_dir / "original", processed_dir / "text", processed_dir / "chunks", processed_dir / "metadata")
         for directory in (original_dir, text_dir, chunks_dir, metadata_dir):
             directory.mkdir(parents=True, exist_ok=True)
-        source_path = original_dir / uploaded_file.name
+        source_path = original_dir / filename
         shutil.move(str(temp_path), source_path)
         _update_progress(document, job, "extracting_text", 15)
         text = load_document_text(source_path)
@@ -96,6 +157,9 @@ def process_upload(uploaded_file: UploadedFile):
         token_count = count_tokens(text)
         _update_progress(document, job, "chunking", 40)
         chunks = chunk_text(text)
+        document.token_count = token_count
+        document.chunk_count = len(chunks)
+        document.save(update_fields=["token_count", "chunk_count", "updated_at"])
         with (chunks_dir / "chunks.jsonl").open("w", encoding="utf-8") as fh:
             for chunk in chunks:
                 fh.write(json.dumps(chunk.__dict__, ensure_ascii=False) + "\n")
@@ -103,11 +167,14 @@ def process_upload(uploaded_file: UploadedFile):
         embeddings, chunk_ids = [], []
         for index, chunk in enumerate(chunks, start=1):
             embedding = embed_texts([chunk.text])[0]
-            db_chunk = DocumentChunk.objects.create(document=document, chunk_index=chunk.chunk_index, text=chunk.text, token_start=chunk.token_start, token_end=chunk.token_end, token_count=chunk.token_count, metadata={"source_file": uploaded_file.name})
+            db_chunk = DocumentChunk.objects.create(document=document, chunk_index=chunk.chunk_index, text=chunk.text, token_start=chunk.token_start, token_end=chunk.token_end, token_count=chunk.token_count, metadata={"source_file": filename})
             embeddings.append(embedding)
             chunk_ids.append(db_chunk.id)
             job.current_count, job.total_count, job.progress = index, len(chunks), 55 + int(index / max(1, len(chunks)) * 25)
             job.save(update_fields=["current_count", "total_count", "progress", "updated_at"])
+            document.status = "embedding"
+            document.progress = job.progress
+            document.save(update_fields=["status", "progress", "updated_at"])
         _update_progress(document, job, "building_faiss", 85)
         save_embeddings(processed_dir / "embeddings" / "embeddings.h5", embeddings, chunk_ids)
         build_and_save_index(processed_dir / "faiss" / "index.faiss", embeddings, chunk_ids)

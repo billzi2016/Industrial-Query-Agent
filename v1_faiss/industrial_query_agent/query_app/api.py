@@ -12,7 +12,7 @@ from ninja.files import UploadedFile
 
 from rag.config import load_config, storage_path
 from rag.health import check_providers
-from rag.processing import document_artifacts_ready, process_upload
+from rag.processing import document_artifacts_ready, enqueue_upload
 from rag.retriever import retrieve_chunks
 from rag.tokenizer import count_tokens
 from query_app.models import ChatMessage, Conversation, Document
@@ -49,7 +49,7 @@ def provider_health(request):
 
 @api.post("/documents/upload", response=DocumentOut)
 def upload_document(request, file: UploadedFile = File(...)):
-    return process_upload(file)
+    return enqueue_upload(file)
 
 
 @api.get("/documents", response=list[DocumentOut])
