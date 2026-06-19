@@ -4,6 +4,7 @@ import shutil
 from pathlib import Path
 from unittest.mock import patch
 
+from django.db.utils import OperationalError
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import Client, TestCase
 
@@ -22,6 +23,14 @@ class V1ApiTests(TestCase):
         with patch("query_app.api.check_providers", return_value=payload):
             data = self.client.get("/api/health/providers").json()
         self.assertNotIn("models", data["embedding"]["details"])
+
+    def test_database_not_initialized_error_is_readable(self):
+        """缺表错误应返回清晰 JSON，而不是 traceback。"""
+
+        with patch("query_app.api.Document.objects.order_by", side_effect=OperationalError("no such table: query_app_document")):
+            response = self.client.get("/api/documents")
+        self.assertEqual(response.status_code, 503)
+        self.assertEqual(response.json()["error"], "database_not_initialized")
 
     def test_delete_failed_document_record_does_not_delete_project(self):
         document = Document.objects.create(original_filename="bad.pdf", file_path="", md5="0"*32, file_type=".pdf", status="failed")

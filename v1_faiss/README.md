@@ -33,10 +33,17 @@ python manage.py runserver
 
 Open `http://127.0.0.1:8000/`.
 
+Recommended development startup:
+
+```bash
+cd v1_faiss/industrial_query_agent
+bash scripts/dev.sh
+```
+
 If port `8000` is already in use:
 
 ```bash
-python manage.py runserver 127.0.0.1:8001
+bash scripts/dev.sh 127.0.0.1:8001
 ```
 
 ## Models

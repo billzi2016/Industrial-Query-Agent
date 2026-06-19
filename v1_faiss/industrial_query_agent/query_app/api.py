@@ -5,6 +5,8 @@ from __future__ import annotations
 import shutil
 from pathlib import Path
 
+from django.db.utils import OperationalError
+from django.http import JsonResponse
 from ninja import File, NinjaAPI
 from ninja.files import UploadedFile
 
@@ -17,6 +19,27 @@ from query_app.models import ChatMessage, Conversation, Document
 from query_app.schemas import ChatIn, ChatOut, DocumentOut, ProgressOut
 
 api = NinjaAPI(title="Industrial Query Agent v1 API")
+
+
+@api.exception_handler(OperationalError)
+def database_error_handler(request, exc):
+    """把数据库未初始化错误转成可读 JSON。
+
+    开发阶段最常见的问题是启动 runserver 前忘记执行 `migrate`，这时 SQLite
+    会报 `no such table`。这里给前端一个明确动作，而不是返回大段 traceback。
+    """
+
+    message = str(exc)
+    if "no such table" in message:
+        return JsonResponse(
+            {
+                "ok": False,
+                "error": "database_not_initialized",
+                "message": "数据库未初始化，请先在 v1_faiss/industrial_query_agent 下执行：python manage.py migrate",
+            },
+            status=503,
+        )
+    return JsonResponse({"ok": False, "error": "database_error", "message": message}, status=500)
 
 
 @api.get("/health/providers")

@@ -33,10 +33,19 @@ python manage.py runserver
 
 然后打开 `http://127.0.0.1:8000/`。
 
+推荐开发启动方式：
+
+```bash
+cd v1_faiss/industrial_query_agent
+bash scripts/dev.sh
+```
+
+这个脚本会先执行 `migrate`，再启动 Django，避免出现 `no such table: query_app_document`。
+
 如果 `8000` 端口被占用，可以换端口：
 
 ```bash
-python manage.py runserver 127.0.0.1:8001
+bash scripts/dev.sh 127.0.0.1:8001
 ```
 
 ## 默认模型
