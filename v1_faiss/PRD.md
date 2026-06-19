@@ -554,7 +554,8 @@ POST /chat/<id>/compress/ # 手动触发上下文压缩
 Industrial-Query-Agent/
   v1_faiss/
     PRD.md
-    README.md
+    README.md        # 英文版项目说明
+    README_CN.md     # 中文版项目说明
     industrial_query_agent/
       manage.py
       config.yaml
@@ -638,7 +639,39 @@ Industrial-Query-Agent/
 - 这个 datasheet 里的产品可能对应哪些 HS Code 或 ECCN 线索？
 - 这个设备说明书里是否有安全认证或 FCC 合规要求？
 
-## 18. 实施顺序
+## 18. 代码注释规范
+
+后续实现代码时，必须提供详尽的中文注释和中文 docstring。注释目标是帮助开发者理解业务意图、边界条件和设计原因，而不是简单复述代码。
+
+总体要求：
+
+- Python 模块顶部必须写中文模块说明，解释该文件负责什么、不负责什么。
+- 复杂函数和类必须写中文 docstring，说明输入、输出、异常、关键副作用。
+- 核心业务流程必须写中文块注释，解释为什么这样处理。
+- 简单 import、变量赋值、显而易见的 return 不需要机械注释。
+- 注释必须和代码同步维护，不能保留过期解释。
+
+必须重点注释的模块：
+
+- `rag/tokenizer.py`：解释为什么必须使用 `cl100k_base` 精确统计 token，不能用字符数估算。
+- `rag/chunker.py`：解释 chunk size、overlap、token 边界和 metadata 保留策略。
+- `rag/processing.py`：解释上传、MD5 判断、增量处理、进度更新和失败恢复。
+- `rag/providers/base.py`：解释 provider 抽象边界，以及 Ollama/OpenRouter 如何切换。
+- `rag/providers/ollama.py` 和 `rag/providers/openrouter.py`：解释请求格式、健康检查、超时和错误处理。
+- `rag/conversation.py`：解释多轮对话上下文预算、100k token 压缩阈值、最近轮次保留策略。
+- `rag/hdf5_store.py`：解释 embedding 为什么用 `h5py` 的 `compression="gzip", compression_opts=1` 保存。
+- `rag/faiss_store.py`：解释 FAISS index、vector ID 和 chunk ID 的映射关系。
+- `query_app/api.py`：解释 Django Ninja 每个 API 的用途、输入输出和错误响应。
+- `query_app/models.py`：解释模型字段含义，尤其是文档状态、进度、token 数和引用来源。
+- `query_app/tasks.py`：解释后台任务阶段、进度条更新和异常处理。
+
+README 要求：
+
+- `README.md` 是英文版，面向英文读者说明项目用途、安装、运行和配置。
+- `README_CN.md` 是中文版，面向中文读者说明项目用途、安装、运行和配置。
+- 中文 README 需要说明本项目要求详尽中文注释，尤其是 RAG、provider、上下文压缩和向量检索部分。
+
+## 19. 实施顺序
 
 1. 创建 Django 项目骨架。
 2. 创建 `config.yaml` 和配置读取模块。
@@ -660,9 +693,10 @@ Industrial-Query-Agent/
 18. 实现 100k token 阈值压缩。
 19. 实现引用来源展示。
 20. 下载并整理公开工业/合规文档。
-21. 做端到端测试和 UI 调整。
+21. 同步补充中文注释、中文 docstring、英文 README 和中文 README。
+22. 做端到端测试和 UI 调整。
 
-## 19. 非目标
+## 20. 非目标
 
 第一版不做：
 
