@@ -152,7 +152,8 @@ def chat(request, payload: ChatIn):
     answer = call_llm(_build_messages(conversation, payload.question, evidence))
     ChatMessage.objects.create(conversation=conversation, role="user", content=payload.question, token_count=count_tokens(payload.question))
     ChatMessage.objects.create(conversation=conversation, role="assistant", content=answer, token_count=count_tokens(answer), citations=citations)
-    conversation.save(update_fields=["updated_at"])
+    conversation.summary = _summarize_conversation_for_history(call_llm, payload.question, answer)
+    conversation.save(update_fields=["summary", "updated_at"])
     return {"conversation_id": conversation.id, "answer": answer, "citations": citations, "mode": mode}
 
 
@@ -166,8 +167,23 @@ def _conversation_payload(conversation: Conversation) -> dict:
         "is_pinned": conversation.is_pinned,
         "updated_at": conversation.updated_at.isoformat(),
         "last_question": last_question,
-        "last_answer": last_answer,
+        "last_answer": conversation.summary or last_answer,
     }
+
+
+def _summarize_conversation_for_history(call_llm, question: str, answer: str) -> str:
+    """用当前 LLM 为 History 生成一句话摘要；失败时不影响主回答。"""
+
+    try:
+        summary = call_llm(
+            [
+                {"role": "system", "content": "你是对话标题生成器。只输出一句简短中文摘要，不超过30个字，不要 Markdown，不要解释。"},
+                {"role": "user", "content": f"用户问题：{question}\n\n助手回答：{answer[:2000]}"},
+            ]
+        ).strip()
+    except Exception:
+        return question[:80]
+    return summary.replace("\n", " ")[:80] or question[:80]
 
 
 def _select_documents(payload: ChatIn):

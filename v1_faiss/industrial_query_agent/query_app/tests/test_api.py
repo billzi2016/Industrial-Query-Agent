@@ -66,13 +66,14 @@ class V1ApiTests(TestCase):
 
     @patch("rag.processing.embed_texts", side_effect=fake_embed_texts)
     @patch("rag.retriever.embed_texts", side_effect=fake_embed_texts)
-    @patch("rag.llm.chat", return_value="QSFP-DD 合规回答")
+    @patch("rag.llm.chat", side_effect=["QSFP-DD 合规回答", "QSFP-DD 合规摘要"])
     def test_chat_api_returns_answer_and_citations(self, _mock_chat, _mock_retriever_embed, _mock_processing_embed):
         uploaded = SimpleUploadedFile("ear_qsfp.md", b"QSFP-DD module compliance note.", content_type="text/markdown")
         document_id = process_upload(uploaded).id
         response = self.client.post("/api/chat", data={"question": "QSFP-DD?", "document_ids": [document_id]}, content_type="application/json")
         self.assertEqual(response.status_code, 200, response.content)
         self.assertEqual(response.json()["citations"][0]["document_id"], document_id)
+        self.assertEqual(Conversation.objects.get(id=response.json()["conversation_id"]).summary, "QSFP-DD 合规摘要")
 
     @patch("rag.processing.embed_texts", side_effect=fake_embed_texts)
     def test_upload_api_returns_document_for_progress_polling(self, _mock_processing_embed):
