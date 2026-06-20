@@ -35,16 +35,31 @@ python manage.py runserver
 
 然后打开 `http://127.0.0.1:8000/`。
 
-默认 Celery 使用 eager 模式，任务会在 Django 进程内立即执行；本地展示和测试不需要 Redis，也不需要单独启动 worker。
+默认 v1 使用 Celery filesystem broker。本地不需要 Redis，但需要单独启动 Celery worker，长 PDF 才会真正异步处理，页面才能持续看到 SSE 进度。
 
-推荐开发启动方式：
+终端 1：
+
+```bash
+cd v1_faiss/industrial_query_agent
+python manage.py migrate
+python manage.py runserver
+```
+
+终端 2：
+
+```bash
+cd v1_faiss/industrial_query_agent
+celery -A industrial_query_agent worker -l info
+```
+
+单进程开发启动方式：
 
 ```bash
 cd v1_faiss/industrial_query_agent
 bash scripts/dev.sh
 ```
 
-这个脚本会先执行 `migrate`，再启动 Django，避免出现 `no such table: query_app_document`。
+这个脚本会先执行 `migrate`，再启动 Django，避免出现 `no such table: query_app_document`。默认 filesystem 队列模式下，如果要处理文档，还需要另开终端启动 Celery worker。
 
 如果 `8000` 端口被占用，可以换端口：
 
@@ -52,7 +67,37 @@ bash scripts/dev.sh
 bash scripts/dev.sh 127.0.0.1:8001
 ```
 
-## 可选 Redis Worker
+如果想找到并停止占用 `8000` 的进程，在 macOS/Linux 上执行：
+
+```bash
+lsof -i :8000
+kill <PID>
+```
+
+如果进程没有退出，再强制停止：
+
+```bash
+kill -9 <PID>
+```
+
+## 队列模式
+
+默认队列模式：
+
+```yaml
+queue:
+  provider: celery
+  mode: filesystem
+```
+
+这个模式保留 SQLite，不强制 Redis，同时仍然使用真正的 Celery worker。
+
+Celery 端口说明：
+
+- Celery worker 默认不暴露 HTTP 端口。
+- 默认 `filesystem` 模式下，Celery 使用 `runtime/celery_queue/` 里的本地队列文件。
+- 队列目录刻意放在 `documents/` 外面，避免清理文档时误删正在运行的 worker broker 文件。
+- 只有把 `queue.mode` 改成 `redis` 时才会用 Redis；Redis 默认端口通常是 `6379`。
 
 如果要处理长 PDF、批量上传，或者需要真正异步的后台 worker，可以把 `config.yaml` 改成：
 
@@ -69,7 +114,7 @@ python manage.py runserver
 celery -A industrial_query_agent worker -l info
 ```
 
-Redis 在 v1 中是可选项，不是必装项。SQLite 仍然是 v1 默认数据库。
+测试时 Django 会自动强制 Celery eager 模式，不需要 Redis，也不需要 worker。Redis 在 v1 中是可选项，不是必装项。SQLite 仍然是 v1 默认数据库。
 
 ## 默认模型
 
@@ -77,8 +122,10 @@ Redis 在 v1 中是可选项，不是必装项。SQLite 仍然是 v1 默认数�
 
 - Embedding：`qwen3-embedding:8b`
 - Chat：`gpt-oss:120b`
+- Embedding batch size：`64`
 
 如需切换查询模型到 OpenRouter，修改 `config.yaml` 中的 `providers.chat.active`，并在 `.env` 中配置 `OPENROUTER_API_KEY`。
+文档处理时会按 batch 调用 embedding provider。默认 batch size 是 `64`，如果本机 Ollama 压力过大或显存充足，可以在 `providers.embedding.batch_size` 调整。
 
 示例：
 
@@ -149,7 +196,7 @@ query_app/tests/
 ```
 
 测试会 mock 模型调用，不依赖真实 Ollama 或 OpenRouter。
-测试中 Celery 使用 eager 模式，不需要 Redis。
+测试中 Celery 自动使用 eager 模式，不需要 Redis 或 worker。
 
 ## 测试文档
 

@@ -13,7 +13,7 @@ from django.core.files.uploadedfile import UploadedFile
 from django.utils import timezone
 
 from rag.chunker import chunk_text
-from rag.config import storage_path
+from rag.config import load_config, storage_path
 from rag.embeddings import embed_texts
 from rag.faiss_store import build_and_save_index
 from rag.hdf5_store import save_embeddings
@@ -88,7 +88,7 @@ def process_upload(uploaded_file: UploadedFile):
 def enqueue_upload(uploaded_file: UploadedFile):
     """保存上传文件并提交 Celery 任务，立即返回 Document。
 
-    默认 eager 模式下 task 会同步执行；Redis 模式下由独立 worker 异步执行。
+    测试 eager 模式下 task 会同步执行；开发默认由 Celery worker 异步执行。
     前端拿到 document_id 后通过 SSE 或 polling 展示阶段和百分比。
     """
 
@@ -101,6 +101,17 @@ def enqueue_upload(uploaded_file: UploadedFile):
         temp_path.unlink(missing_ok=True)
         raise ValueError(f"不支持的文件类型：{suffix}")
     md5 = calculate_md5(temp_path)
+    for existing in Document.objects.filter(md5=md5).exclude(status__in=["failed"]).order_by("-created_at"):
+        if existing.status == "ready":
+            if document_artifacts_ready(existing):
+                temp_path.unlink(missing_ok=True)
+                return existing
+            existing.status = "failed"
+            existing.error_message = "文档记录为 ready，但落盘处理文件缺失，请重新上传。"
+            existing.save(update_fields=["status", "error_message", "updated_at"])
+            continue
+        temp_path.unlink(missing_ok=True)
+        return existing
     for existing in Document.objects.filter(md5=md5, status="ready").order_by("-created_at"):
         if document_artifacts_ready(existing):
             temp_path.unlink(missing_ok=True)
@@ -153,12 +164,18 @@ def _process_document(document, job, temp_path: Path, filename: str, md5: str):
                 fh.write(json.dumps(chunk.__dict__, ensure_ascii=False) + "\n")
         _update_progress(document, job, "embedding", 55, total=len(chunks))
         embeddings, chunk_ids = [], []
-        for index, chunk in enumerate(chunks, start=1):
-            embedding = embed_texts([chunk.text])[0]
-            db_chunk = DocumentChunk.objects.create(document=document, chunk_index=chunk.chunk_index, text=chunk.text, token_start=chunk.token_start, token_end=chunk.token_end, token_count=chunk.token_count, metadata={"source_file": filename})
-            embeddings.append(embedding)
-            chunk_ids.append(db_chunk.id)
-            job.current_count, job.total_count, job.progress = index, len(chunks), 55 + int(index / max(1, len(chunks)) * 25)
+        embedding_batch_size = int(load_config()["providers"]["embedding"].get("batch_size", 64))
+        for batch_start in range(0, len(chunks), embedding_batch_size):
+            batch = chunks[batch_start : batch_start + embedding_batch_size]
+            batch_embeddings = embed_texts([chunk.text for chunk in batch])
+            if len(batch_embeddings) != len(batch):
+                raise ValueError(f"Embedding provider 返回数量不匹配：期望 {len(batch)}，实际 {len(batch_embeddings)}")
+            for chunk, embedding in zip(batch, batch_embeddings, strict=True):
+                db_chunk = DocumentChunk.objects.create(document=document, chunk_index=chunk.chunk_index, text=chunk.text, token_start=chunk.token_start, token_end=chunk.token_end, token_count=chunk.token_count, metadata={"source_file": filename})
+                embeddings.append(embedding)
+                chunk_ids.append(db_chunk.id)
+            processed_count = min(batch_start + len(batch), len(chunks))
+            job.current_count, job.total_count, job.progress = processed_count, len(chunks), 55 + int(processed_count / max(1, len(chunks)) * 25)
             job.save(update_fields=["current_count", "total_count", "progress", "updated_at"])
             document.status = "embedding"
             document.progress = job.progress

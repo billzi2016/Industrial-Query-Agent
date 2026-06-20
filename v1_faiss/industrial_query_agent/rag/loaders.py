@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 from pathlib import Path
 
 SUPPORTED_EXTENSIONS = {".pdf", ".txt", ".md", ".docx"}
@@ -27,6 +28,7 @@ def _load_pdf(path: Path) -> str:
 
     from pypdf import PdfReader
 
+    logging.getLogger("pypdf").setLevel(logging.ERROR)
     reader = PdfReader(str(path))
     pages = []
     for index, page in enumerate(reader.pages, start=1):

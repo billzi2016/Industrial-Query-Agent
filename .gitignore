@@ -9,4 +9,6 @@ db.sqlite3
 
 # Uploaded and processed industrial documents can be large or sensitive.
 */industrial_query_agent/documents/
+*/industrial_query_agent/control/
+*/industrial_query_agent/runtime/
 test_docs/

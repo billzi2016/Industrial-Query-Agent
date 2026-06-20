@@ -1,6 +1,7 @@
 """v1 FAISS 方案的 Django 配置。"""
 
 import os
+import sys
 from pathlib import Path
 
 import yaml
@@ -127,10 +128,26 @@ def _load_project_config() -> dict:
 
 _PROJECT_CONFIG = _load_project_config()
 _QUEUE_CONFIG = _PROJECT_CONFIG.get("queue", {})
-_QUEUE_MODE = os.environ.get("IQA_QUEUE_MODE", _QUEUE_CONFIG.get("mode", "eager")).lower()
+_QUEUE_MODE = os.environ.get("IQA_QUEUE_MODE", _QUEUE_CONFIG.get("mode", "filesystem")).lower()
+_IS_TESTING = "test" in sys.argv
 
-# Celery 默认 eager：不要求 Redis，上传流程仍走 Celery task 入口，测试也不会启动线程。
-CELERY_TASK_ALWAYS_EAGER = _QUEUE_MODE != "redis"
+# Celery 测试强制 eager，真实开发默认 filesystem broker，避免上传请求阻塞长 PDF 处理。
+CELERY_TASK_ALWAYS_EAGER = _IS_TESTING or _QUEUE_MODE == "eager"
 CELERY_TASK_EAGER_PROPAGATES = True
-CELERY_BROKER_URL = os.environ.get("CELERY_BROKER_URL", _QUEUE_CONFIG.get("broker_url", "memory://"))
-CELERY_RESULT_BACKEND = os.environ.get("CELERY_RESULT_BACKEND", _QUEUE_CONFIG.get("result_backend", "cache+memory://"))
+
+if _QUEUE_MODE == "redis":
+    CELERY_BROKER_URL = os.environ.get("CELERY_BROKER_URL", _QUEUE_CONFIG.get("broker_url", "redis://localhost:6379/0"))
+    CELERY_RESULT_BACKEND = os.environ.get("CELERY_RESULT_BACKEND", _QUEUE_CONFIG.get("result_backend", "redis://localhost:6379/1"))
+else:
+    _QUEUE_DIR = BASE_DIR / _QUEUE_CONFIG.get("filesystem_queue_dir", "runtime/celery_queue")
+    _QUEUE_INOUT_DIR = _QUEUE_DIR / "inout"
+    _QUEUE_PROCESSED_DIR = _QUEUE_DIR / "processed"
+    _QUEUE_INOUT_DIR.mkdir(parents=True, exist_ok=True)
+    _QUEUE_PROCESSED_DIR.mkdir(parents=True, exist_ok=True)
+    CELERY_BROKER_URL = "filesystem://"
+    CELERY_BROKER_TRANSPORT_OPTIONS = {
+        "data_folder_in": str(_QUEUE_INOUT_DIR),
+        "data_folder_out": str(_QUEUE_INOUT_DIR),
+        "data_folder_processed": str(_QUEUE_PROCESSED_DIR),
+    }
+    CELERY_RESULT_BACKEND = os.environ.get("CELERY_RESULT_BACKEND", "cache+memory://")

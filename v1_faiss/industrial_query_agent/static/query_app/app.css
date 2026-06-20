@@ -151,6 +151,13 @@ h2 {
   gap: 5px;
 }
 
+.doc-title-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 8px;
+}
+
 .doc-name {
   min-width: 0;
   font-weight: 800;
@@ -176,19 +183,16 @@ h2 {
   overflow-wrap: anywhere;
 }
 
-.doc-actions {
-  display: flex;
-  gap: 8px;
-}
-
 .delete-doc {
-  width: fit-content;
-  padding: 6px 10px;
+  flex: 0 0 auto;
+  width: 34px;
+  min-height: 26px;
+  padding: 4px 6px;
   border: 1px solid #fecaca;
   border-radius: 6px;
   background: #fff1f2;
   color: #991b1b;
-  font-size: 12px;
+  font-size: 11px;
   font-weight: 700;
 }
 
@@ -204,11 +208,14 @@ progress {
 }
 
 .message {
-  max-width: 860px;
+  max-width: none;
+  width: min(1120px, 100%);
+  box-sizing: border-box;
   padding: 12px 14px;
   border-radius: 8px;
   background: #f3f4f6;
   white-space: pre-wrap;
+  overflow-x: hidden;
 }
 
 .message h1,
@@ -232,6 +239,8 @@ progress {
 
 .message table {
   width: 100%;
+  max-width: 100%;
+  table-layout: fixed;
   border-collapse: collapse;
   margin: 10px 0;
   white-space: normal;
@@ -243,6 +252,13 @@ progress {
   padding: 6px 8px;
   text-align: left;
   vertical-align: top;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+.message th:first-child,
+.message td:first-child {
+  width: 160px;
 }
 
 .message code {
@@ -253,6 +269,7 @@ progress {
 
 .message.user {
   align-self: flex-end;
+  max-width: 760px;
   background: #dbeafe;
 }
 

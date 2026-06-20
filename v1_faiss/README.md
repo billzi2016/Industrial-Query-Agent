@@ -35,14 +35,31 @@ python manage.py runserver
 
 Open `http://127.0.0.1:8000/`.
 
-By default Celery runs in eager mode, so Redis and a separate worker are not required for local demos.
+By default v1 uses Celery with a local filesystem broker. Redis is not required, but the worker must run in a second terminal for long PDFs to process asynchronously and stream visible progress.
 
-Recommended development startup:
+Terminal 1:
+
+```bash
+cd v1_faiss/industrial_query_agent
+python manage.py migrate
+python manage.py runserver
+```
+
+Terminal 2:
+
+```bash
+cd v1_faiss/industrial_query_agent
+celery -A industrial_query_agent worker -l info
+```
+
+Single-process development startup:
 
 ```bash
 cd v1_faiss/industrial_query_agent
 bash scripts/dev.sh
 ```
+
+This starts Django only. In the default filesystem queue mode, start the Celery worker separately when you want document processing to run.
 
 If port `8000` is already in use:
 
@@ -50,9 +67,39 @@ If port `8000` is already in use:
 bash scripts/dev.sh 127.0.0.1:8001
 ```
 
-## Optional Redis Worker
+To find and stop the process occupying port `8000` on macOS/Linux:
 
-For real asynchronous processing, change `config.yaml`:
+```bash
+lsof -i :8000
+kill <PID>
+```
+
+If the process does not exit:
+
+```bash
+kill -9 <PID>
+```
+
+## Queue Modes
+
+The default queue mode is:
+
+```yaml
+queue:
+  provider: celery
+  mode: filesystem
+```
+
+This keeps SQLite and avoids mandatory Redis while still using a real Celery worker.
+
+Celery port note:
+
+- The Celery worker does not expose an HTTP port by default.
+- In the default `filesystem` mode, Celery uses local queue files under `runtime/celery_queue/`.
+- The queue directory is intentionally outside `documents/` so document cleanup cannot remove a running worker's broker files.
+- Redis is only used if `queue.mode` is changed to `redis`; Redis normally listens on port `6379`.
+
+For Redis, change `config.yaml`:
 
 ```yaml
 queue:
@@ -67,7 +114,7 @@ python manage.py runserver
 celery -A industrial_query_agent worker -l info
 ```
 
-Redis is optional for v1. SQLite remains the default database.
+For tests, Django forces Celery eager mode automatically. Redis is optional for v1. SQLite remains the default database.
 
 ## Models
 
@@ -75,8 +122,10 @@ The default configuration uses Ollama:
 
 - Embedding: `qwen3-embedding:8b`
 - Chat: `gpt-oss:120b`
+- Embedding batch size: `64`
 
 Chat can be switched to OpenRouter in `config.yaml`. OpenRouter credentials must be provided through `.env`, not committed to source control.
+Embedding requests are batched during document processing. Adjust `providers.embedding.batch_size` if the local model server needs smaller or larger batches.
 
 Example:
 
@@ -147,7 +196,7 @@ query_app/tests/
 ```
 
 The tests mock model calls, so they do not require Ollama or OpenRouter.
-Celery runs in eager mode during tests, so tests do not require Redis.
+Celery runs in eager mode during tests, so tests do not require Redis or a worker.
 
 ## Test Documents
 

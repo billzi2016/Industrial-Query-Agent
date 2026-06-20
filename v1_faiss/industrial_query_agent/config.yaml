@@ -22,6 +22,7 @@ chunking:
 providers:
   embedding:
     active: ollama
+    batch_size: 64
     ollama:
       base_url: http://localhost:11434
       model: qwen3-embedding:8b
@@ -48,7 +49,8 @@ hdf5:
   compression_opts: 1
 queue:
   provider: celery
-  mode: eager
+  mode: filesystem
+  filesystem_queue_dir: runtime/celery_queue
   broker_url: redis://localhost:6379/0
   result_backend: redis://localhost:6379/1
 progress:

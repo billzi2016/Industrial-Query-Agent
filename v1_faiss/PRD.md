@@ -36,7 +36,7 @@ Industrial Query Agent 是一个面向工业文档、贸易合规、进口限制
 - Embedding 文件保存：HDF5，使用 `h5py`
 - 数据库：SQLite 起步，后续可切换 PostgreSQL
 - 后台任务：Celery
-- 默认任务模式：Celery eager，本地 demo 不强制 Redis
+- 默认任务模式：Celery filesystem broker，本地 demo 不强制 Redis，但需要 worker
 - 可选任务 broker：Redis，仅在需要真实异步 worker 时启用
 - 进度推送：SSE，前端保留 HTTP polling fallback
 - 文档解析：
@@ -95,6 +95,7 @@ chunking:
 providers:
   embedding:
     active: ollama
+    batch_size: 64
     ollama:
       base_url: http://localhost:11434
       model: qwen3-embedding:8b
@@ -124,7 +125,8 @@ hdf5:
 
 queue:
   provider: celery
-  mode: eager   # eager | redis
+  mode: filesystem   # filesystem | eager | redis
+  filesystem_queue_dir: runtime/celery_queue
   broker_url: redis://localhost:6379/0
   result_backend: redis://localhost:6379/1
 
@@ -139,6 +141,7 @@ progress:
 - 不使用 Python `gzip` 库单独压缩 embedding 文件。
 - `providers.chat.active` 用于切换查询模型 provider，可选 `ollama` 或 `openrouter`。
 - `providers.embedding.active` 默认使用 `ollama`，第一版 embedding 仍优先走本地 `qwen3-embedding:8b`。
+- `providers.embedding.batch_size` 默认 `64`，文档处理时按 batch 调 embedding provider，避免每个 chunk 单独请求 Ollama。
 - OpenRouter API key 不写入 `config.yaml`，只写环境变量名。
 
 `.env` 示例：
@@ -252,7 +255,8 @@ OpenRouter 健康检查内容：
 后台任务要求：
 
 - 上传 API 只负责保存文件、创建 `Document` 和 `ProcessingJob`，然后提交 Celery task。
-- v1 默认使用 Celery eager 模式，方便本地演示、测试和单机运行，不要求安装 Redis。
+- v1 默认使用 Celery filesystem broker，不要求安装 Redis，但需要单独启动 Celery worker，这样上传请求会立即返回，SSE 能展示长 PDF 的真实处理中间状态。
+- 测试环境强制使用 Celery eager 模式，不依赖 Redis 或 worker。
 - 如果 `queue.mode=redis`，需要启动 Redis 和 Celery worker，适合长 PDF、批量上传和真实异步处理。
 - 不使用 Django 内部 `threading.Thread` 处理文档，避免 SQLite 锁表、请求生命周期不清晰和测试不稳定。
 - SQLite 保留为 v1 默认数据库；v2 只引入 PostgreSQL + pgvector 作为向量存储方案，不强制改变 v1 的任务与进度架构。
