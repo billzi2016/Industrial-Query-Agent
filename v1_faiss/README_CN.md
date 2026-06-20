@@ -150,6 +150,8 @@ PDF 解析依赖 `pypdf`，已写入 `requirements.txt`。
 
 ## 页面交互
 
+![Industrial Query Agent Web UI](WebUI.png)
+
 - 左侧文档栏可以拖拽调整宽度。
 - 右侧 Evidence 栏可以拖拽调整宽度。
 - 处理失败的文档会显示删除按钮，可以直接从页面删除失败记录。

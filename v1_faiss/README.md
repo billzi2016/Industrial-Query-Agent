@@ -150,6 +150,8 @@ PDF parsing requires `pypdf`, which is included in `requirements.txt`.
 
 ## UI
 
+![Industrial Query Agent Web UI](WebUI.png)
+
 - The left document panel is resizable by dragging its divider.
 - The right evidence panel is resizable by dragging its divider.
 - Failed document records show a delete button in the document list.
