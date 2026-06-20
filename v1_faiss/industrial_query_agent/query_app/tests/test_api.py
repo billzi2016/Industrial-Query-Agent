@@ -8,7 +8,7 @@ from django.db.utils import OperationalError
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import Client, TestCase, override_settings
 
-from query_app.models import Document
+from query_app.models import ChatMessage, Conversation, Document
 from query_app.tests.helpers import fake_embed_texts
 from rag.processing import process_upload
 
@@ -120,6 +120,35 @@ class V1ApiTests(TestCase):
         self.assertEqual(second_data["id"], first_data["id"])
         self.assertEqual(Document.objects.filter(md5=first_data["md5"]).count(), 1)
         mock_delay.assert_called_once()
+
+    def test_conversation_history_can_pin_load_and_delete(self):
+        """History 应支持列表、置顶、加载消息和删除。"""
+
+        conversation = Conversation.objects.create(title="QSFP-DD 法规")
+        ChatMessage.objects.create(conversation=conversation, role="user", content="QSFP-DD 要遵守什么？")
+        ChatMessage.objects.create(
+            conversation=conversation,
+            role="assistant",
+            content="需要看 EAR 和进口合规。",
+            citations=[{"document_id": 1, "filename": "ear.md", "mode": "direct_context"}],
+        )
+
+        listed = self.client.get("/api/conversations")
+        self.assertEqual(listed.status_code, 200, listed.content)
+        self.assertEqual(listed.json()[0]["last_question"], "QSFP-DD 要遵守什么？")
+
+        pinned = self.client.post(f"/api/conversations/{conversation.id}/pin", data={"is_pinned": True}, content_type="application/json")
+        self.assertEqual(pinned.status_code, 200, pinned.content)
+        self.assertTrue(pinned.json()["is_pinned"])
+
+        detail = self.client.get(f"/api/conversations/{conversation.id}")
+        self.assertEqual(detail.status_code, 200, detail.content)
+        self.assertEqual(len(detail.json()["messages"]), 2)
+        self.assertEqual(detail.json()["messages"][1]["citations"][0]["mode"], "direct_context")
+
+        deleted = self.client.delete(f"/api/conversations/{conversation.id}")
+        self.assertEqual(deleted.status_code, 200, deleted.content)
+        self.assertFalse(Conversation.objects.filter(id=conversation.id).exists())
 
     @patch("rag.processing.embed_texts", side_effect=fake_embed_texts)
     def test_document_events_stream_progress_payload(self, _mock_processing_embed):

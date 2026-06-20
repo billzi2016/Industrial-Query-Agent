@@ -49,6 +49,7 @@ class Conversation(models.Model):
     title = models.TextField(blank=True, default="")
     summary = models.TextField(blank=True, default="")
     total_tokens = models.IntegerField(default=0)
+    is_pinned = models.BooleanField(default=False)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 

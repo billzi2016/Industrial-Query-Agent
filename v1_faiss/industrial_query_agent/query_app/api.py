@@ -17,7 +17,7 @@ from rag.retriever import retrieve_chunks
 from rag.tokenizer import count_tokens
 from query_app.models import ChatMessage, Conversation, Document
 from query_app.progress import build_progress_payload
-from query_app.schemas import ChatIn, ChatOut, DocumentOut, ProgressOut
+from query_app.schemas import ChatIn, ChatOut, ConversationDetailOut, ConversationOut, ConversationPinIn, DocumentOut, ProgressOut
 
 api = NinjaAPI(title="Industrial Query Agent v1 API")
 
@@ -93,6 +93,44 @@ def document_progress(request, document_id: int):
     return build_progress_payload(document)
 
 
+@api.get("/conversations", response=list[ConversationOut])
+def list_conversations(request):
+    """返回历史对话，置顶优先，其次按更新时间倒序。"""
+
+    conversations = Conversation.objects.order_by("-is_pinned", "-updated_at")[:50]
+    return [_conversation_payload(conversation) for conversation in conversations]
+
+
+@api.get("/conversations/{conversation_id}", response=ConversationDetailOut)
+def get_conversation(request, conversation_id: int):
+    conversation = Conversation.objects.get(id=conversation_id)
+    payload = _conversation_payload(conversation)
+    payload["messages"] = [
+        {
+            "role": message.role,
+            "content": message.content,
+            "citations": message.citations,
+            "created_at": message.created_at.isoformat(),
+        }
+        for message in conversation.messages.order_by("created_at")
+    ]
+    return payload
+
+
+@api.post("/conversations/{conversation_id}/pin", response=ConversationOut)
+def pin_conversation(request, conversation_id: int, payload: ConversationPinIn):
+    conversation = Conversation.objects.get(id=conversation_id)
+    conversation.is_pinned = payload.is_pinned
+    conversation.save(update_fields=["is_pinned", "updated_at"])
+    return _conversation_payload(conversation)
+
+
+@api.delete("/conversations/{conversation_id}")
+def delete_conversation(request, conversation_id: int):
+    Conversation.objects.get(id=conversation_id).delete()
+    return {"ok": True, "conversation_id": conversation_id}
+
+
 @api.post("/chat", response=ChatOut)
 def chat(request, payload: ChatIn):
     from rag.conversation import maybe_compress_history
@@ -114,7 +152,22 @@ def chat(request, payload: ChatIn):
     answer = call_llm(_build_messages(conversation, payload.question, evidence))
     ChatMessage.objects.create(conversation=conversation, role="user", content=payload.question, token_count=count_tokens(payload.question))
     ChatMessage.objects.create(conversation=conversation, role="assistant", content=answer, token_count=count_tokens(answer), citations=citations)
+    conversation.save(update_fields=["updated_at"])
     return {"conversation_id": conversation.id, "answer": answer, "citations": citations, "mode": mode}
+
+
+def _conversation_payload(conversation: Conversation) -> dict:
+    messages = list(conversation.messages.order_by("-created_at")[:6])
+    last_question = next((message.content for message in messages if message.role == "user"), "")
+    last_answer = next((message.content for message in messages if message.role == "assistant"), "")
+    return {
+        "id": conversation.id,
+        "title": conversation.title or last_question[:80] or f"Conversation {conversation.id}",
+        "is_pinned": conversation.is_pinned,
+        "updated_at": conversation.updated_at.isoformat(),
+        "last_question": last_question,
+        "last_answer": last_answer,
+    }
 
 
 def _select_documents(payload: ChatIn):
@@ -145,7 +198,7 @@ def _build_rag_evidence(question: str, documents: list[Document], citations: lis
     for item in retrieve_chunks(question, documents):
         chunk = item["chunk"]
         parts.append(f"[document:{chunk.document_id} chunk:{chunk.id} score:{item['score']:.4f}]\n{chunk.text}")
-        citations.append({"document_id": chunk.document_id, "chunk_id": chunk.id, "filename": chunk.document.original_filename, "score": item["score"]})
+        citations.append({"document_id": chunk.document_id, "chunk_id": chunk.id, "filename": chunk.document.original_filename, "score": item["score"], "mode": "rag"})
     return "\n\n".join(parts)
 
 

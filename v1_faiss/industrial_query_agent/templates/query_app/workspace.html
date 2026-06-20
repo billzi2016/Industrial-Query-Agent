@@ -5,7 +5,7 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Industrial Query Agent v1</title>
-    <link rel="stylesheet" href="{% static 'query_app/app.css' %}?v=20260619-delete-all">
+    <link rel="stylesheet" href="{% static 'query_app/app.css' %}?v=20260620-history-thinking">
   </head>
   <body>
     <main class="workspace">
@@ -18,8 +18,11 @@
       <div id="sidebarResizer" class="sidebar-resizer" aria-hidden="true"></div>
       <section class="panel chat"><div id="messages" class="messages"></div><form id="chatForm" class="composer"><textarea id="question" placeholder="例如：QSFP-DD 模块进口美国需要遵守哪些法规？"></textarea><button type="submit">查询</button></form></section>
       <div id="evidenceResizer" class="evidence-resizer" aria-hidden="true"></div>
-      <aside id="evidencePanel" class="panel evidence"><h2>Evidence</h2><div id="evidence"></div></aside>
+      <aside id="evidencePanel" class="panel evidence">
+        <section><h2>Evidence</h2><div id="evidence"></div></section>
+        <section><h2>History</h2><div id="history"></div></section>
+      </aside>
     </main>
-    <script src="{% static 'query_app/app.js' %}?v=20260619-delete-all"></script>
+    <script src="{% static 'query_app/app.js' %}?v=20260620-history-thinking"></script>
   </body>
 </html>

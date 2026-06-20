@@ -5,6 +5,7 @@ const progressMessages = new Map();
 const healthEl = document.querySelector("#health");
 const documentsEl = document.querySelector("#documents");
 const evidenceEl = document.querySelector("#evidence");
+const historyEl = document.querySelector("#history");
 const messagesEl = document.querySelector("#messages");
 const fileInput = document.querySelector("#fileInput");
 const dropzone = document.querySelector("#dropzone");
@@ -279,6 +280,7 @@ function selectedDocumentIds() {
 
 async function ask(question) {
   appendMessage("user", question);
+  const pending = appendMessage("assistant", `<span class="thinking">thinking<span>.</span><span>.</span><span>.</span></span>`, { rawHtml: true });
   const data = await api("/chat", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -289,14 +291,101 @@ async function ask(question) {
     }),
   });
   state.conversationId = data.conversation_id;
-  appendMessage("assistant", data.answer);
-  evidenceEl.innerHTML = `<pre>${JSON.stringify(data.citations, null, 2)}</pre><p>mode: ${data.mode}</p>`;
+  pending.innerHTML = renderMarkdown(data.answer);
+  renderEvidence(data.citations, data.mode);
+  await refreshHistory();
 }
 
-function appendMessage(role, text) {
+function renderEvidence(citations, mode) {
+  const items = citations || [];
+  if (!items.length) {
+    evidenceEl.innerHTML = `<p class="muted">本次回答没有返回证据。</p>`;
+    return;
+  }
+  evidenceEl.innerHTML = `
+    <div class="evidence-mode">${modeLabel(mode)}</div>
+    <div class="evidence-list">
+      ${items.map((item) => `
+        <article class="evidence-item">
+          <strong>${escapeHtml(item.filename || `Document ${item.document_id}`)}</strong>
+          <div>${modeLabel(item.mode || mode)}</div>
+          ${item.chunk_id ? `<small>chunk ${item.chunk_id}</small>` : ""}
+          ${item.score !== undefined ? `<small>score ${Number(item.score).toFixed(4)}</small>` : ""}
+        </article>
+      `).join("")}
+    </div>
+  `;
+}
+
+function modeLabel(mode) {
+  if (mode === "direct_context") return "全文上下文：文档较小，已直接放入模型上下文";
+  if (mode === "rag") return "RAG 检索：从文档 chunk 中检索相关证据";
+  return mode || "未知模式";
+}
+
+async function refreshHistory() {
+  const conversations = await api("/conversations");
+  historyEl.innerHTML = conversations.length
+    ? conversations.map(renderHistoryItem).join("")
+    : `<p class="muted">暂无历史记录</p>`;
+
+  historyEl.querySelectorAll(".history-open").forEach((button) => {
+    button.addEventListener("click", () => loadConversation(Number(button.dataset.id)));
+  });
+  historyEl.querySelectorAll(".history-pin").forEach((button) => {
+    button.addEventListener("click", async () => {
+      await api(`/conversations/${Number(button.dataset.id)}/pin`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ is_pinned: button.dataset.pinned !== "true" }),
+      });
+      await refreshHistory();
+    });
+  });
+  historyEl.querySelectorAll(".history-delete").forEach((button) => {
+    button.addEventListener("click", async () => {
+      await api(`/conversations/${Number(button.dataset.id)}`, { method: "DELETE" });
+      if (state.conversationId === Number(button.dataset.id)) {
+        state.conversationId = null;
+        messagesEl.innerHTML = "";
+        evidenceEl.innerHTML = "";
+      }
+      await refreshHistory();
+    });
+  });
+}
+
+function renderHistoryItem(item) {
+  const title = item.last_question || item.title || `Conversation ${item.id}`;
+  return `
+    <article class="history-item ${item.is_pinned ? "pinned" : ""}">
+      <button type="button" class="history-open" data-id="${item.id}">
+        <strong>${escapeHtml(title)}</strong>
+        <small>${escapeHtml(item.last_answer || "暂无回答")}</small>
+      </button>
+      <div class="history-actions">
+        <button type="button" class="history-pin" data-id="${item.id}" data-pinned="${item.is_pinned}">${item.is_pinned ? "取消置顶" : "置顶"}</button>
+        <button type="button" class="history-delete" data-id="${item.id}">删除</button>
+      </div>
+    </article>
+  `;
+}
+
+async function loadConversation(conversationId) {
+  const conversation = await api(`/conversations/${conversationId}`);
+  state.conversationId = conversation.id;
+  messagesEl.innerHTML = "";
+  conversation.messages.forEach((message) => appendMessage(message.role, message.content));
+  const lastAssistant = [...conversation.messages].reverse().find((message) => message.role === "assistant");
+  renderEvidence(lastAssistant?.citations || [], lastAssistant?.citations?.[0]?.mode || "");
+}
+
+function appendMessage(role, text, options = {}) {
   const div = document.createElement("div");
   div.className = `message ${role}`;
-  if (role === "assistant") {
+  if (options.rawHtml) {
+    div.innerHTML = text;
+  } else if (role === "assistant") {
     div.innerHTML = renderMarkdown(text);
   } else {
     div.textContent = text;
@@ -449,3 +538,4 @@ installResize(evidenceResizer, "--evidence-width", (event) => Math.min(Math.max(
 
 refreshHealth();
 refreshDocuments().then(resumeActiveDocumentStreams);
+refreshHistory();

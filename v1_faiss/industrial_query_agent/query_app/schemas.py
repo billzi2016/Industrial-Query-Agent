@@ -46,3 +46,27 @@ class ChatOut(Schema):
     answer: str
     citations: list[dict[str, Any]]
     mode: str
+
+
+class ConversationPinIn(Schema):
+    is_pinned: bool
+
+
+class MessageOut(Schema):
+    role: str
+    content: str
+    citations: list[dict[str, Any]]
+    created_at: str
+
+
+class ConversationOut(Schema):
+    id: int
+    title: str
+    is_pinned: bool
+    updated_at: str
+    last_question: str
+    last_answer: str
+
+
+class ConversationDetailOut(ConversationOut):
+    messages: list[MessageOut]
